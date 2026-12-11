@@ -10,10 +10,11 @@ import os
 import sys
 import time
 
-# Context color: yellow/red from these absolute token counts, and red from
-# CTX_PCT_RED percent of the window regardless of count (small-window models).
-CTX_YELLOW = 100_000
-CTX_RED = 200_000
+# Context color: yellow/red from these absolute token counts or these percentages
+# of the window, whichever comes first (the percentages cover small windows).
+CTX_YELLOW = 200_000
+CTX_RED = 350_000
+CTX_PCT_YELLOW = 50
 CTX_PCT_RED = 80
 
 # Rate-limit color: percent of the 5h / 7d quota used.
@@ -35,15 +36,6 @@ def fmt_tokens(n):
     if n >= 1000:
         return f"{n / 1000:.0f}k"
     return str(n)
-
-
-def fmt_duration(seconds):
-    hours, minutes = divmod(max(int(seconds), 0) // 60, 60)
-    if hours >= 24:
-        return f"{hours // 24}d{hours % 24}h"
-    if hours:
-        return f"{hours}h{minutes:02d}m"
-    return f"{minutes}m"
 
 
 def threshold_color(value, yellow, red):
@@ -77,29 +69,29 @@ def segment_model(data):
 
 def segment_context(data):
     cw = data.get("context_window") or {}
-    usage = cw.get("current_usage")
-    if not usage:
-        return None
+    usage = cw.get("current_usage") or {}
     tokens = sum(
         usage.get(key) or 0
         for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
     )
-    color = threshold_color(tokens, CTX_YELLOW, CTX_RED) or GREEN
+    if not tokens:  # no API response yet, or just after /compact
+        return None
     text = f"ctx {fmt_tokens(tokens)}"
+    yellow, red = CTX_YELLOW, CTX_RED
     size = cw.get("context_window_size")
     if size:
-        pct = tokens / size * 100
-        text += f"/{fmt_tokens(size)} ({pct:.0f}%)"
-        if pct >= CTX_PCT_RED:
-            color = RED
+        text += f"/{fmt_tokens(size)} ({tokens / size:.0%})"
+        yellow = min(yellow, size * CTX_PCT_YELLOW / 100)
+        red = min(red, size * CTX_PCT_RED / 100)
+    color = threshold_color(tokens, yellow, red) or GREEN
     return f"{color}{text}{RESET}"
 
 
 def segment_rate_limits(data):
     limits = data.get("rate_limits") or {}
-    now = time.time()
     parts = []
-    for label, key in (("5h", "five_hour"), ("7d", "seven_day")):
+    # The 7d reset can be days away, so its time includes the weekday.
+    for label, key, time_format in (("5h", "five_hour", "%H:%M"), ("7d", "seven_day", "%a %H:%M")):
         limit = limits.get(key) or {}
         pct = limit.get("used_percentage")
         if pct is None:
@@ -107,7 +99,7 @@ def segment_rate_limits(data):
         text = f"{label} {pct:.0f}%"
         resets_at = limit.get("resets_at")
         if resets_at is not None:
-            text += f" ↺ {fmt_duration(resets_at - now)}"
+            text += f" ↺ {time.strftime(time_format, time.localtime(resets_at))}"
         color = threshold_color(pct, RL_YELLOW, RL_RED)
         parts.append(f"{color}{text}{RESET}" if color else text)
     return " · ".join(parts)
