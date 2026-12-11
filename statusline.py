@@ -12,6 +12,8 @@ import time
 
 # Context color: yellow/red from these absolute token counts or these percentages
 # of the window, whichever comes first (the percentages cover small windows).
+# The window is the auto-compact window when Claude Code reports used_percentage,
+# else context_window_size.
 CTX_YELLOW = 200_000
 CTX_RED = 350_000
 CTX_PCT_YELLOW = 50
@@ -35,7 +37,7 @@ def fmt_tokens(n):
         return f"{n / 1e6:.1f}".removesuffix(".0") + "M"
     if n >= 1000:
         return f"{n / 1000:.0f}k"
-    return str(n)
+    return f"{n:.0f}"  # n can be a float estimate
 
 
 def threshold_color(value, yellow, red):
@@ -77,13 +79,23 @@ def segment_context(data):
     if not tokens:  # no API response yet, or just after /compact
         return None
     text = f"ctx {fmt_tokens(tokens)}"
-    yellow, red = CTX_YELLOW, CTX_RED
+    # used_percentage is of the auto-compact window (null early in a session),
+    # so the window size it implies is an estimate.
+    pct = cw.get("used_percentage")
     size = cw.get("context_window_size")
-    if size:
+    if pct:
+        text += f"/~{fmt_tokens(tokens * 100 / pct)} ({pct:.0f}%)"
+    elif size:
+        pct = tokens * 100 / size
         text += f"/{fmt_tokens(size)} ({tokens / size:.0%})"
-        yellow = min(yellow, size * CTX_PCT_YELLOW / 100)
-        red = min(red, size * CTX_PCT_RED / 100)
-    color = threshold_color(tokens, yellow, red) or GREEN
+    else:
+        pct = 0
+    if tokens >= CTX_RED or pct >= CTX_PCT_RED:
+        color = RED
+    elif tokens >= CTX_YELLOW or pct >= CTX_PCT_YELLOW:
+        color = YELLOW
+    else:
+        color = GREEN
     return f"{color}{text}{RESET}"
 
 
