@@ -4,7 +4,8 @@ Run:            python3 -m unittest -v
 Full fuzz (1M): STATUSLINE_FUZZ=1000000 python3 -m unittest -v
 
 When context_window.used_percentage is null, 0 or missing, the output must stay
-byte-identical to BASELINE (git show BASELINE:statusline.py).
+byte-identical to BASELINE (git show BASELINE:statusline.py), once BASELINE's
+color codes are swapped for the current ones and the model name is colored.
 """
 import importlib.util
 import json
@@ -108,6 +109,23 @@ class BaselineTests(unittest.TestCase):
         with open(cls.old_script, "wb") as f:
             f.write(src)
         cls.OLD = load("statusline_baseline", cls.old_script)
+        # BASELINE used basic ANSI colors; the current script uses Claude Code's.
+        cls.COLORS = [(getattr(cls.OLD, n), getattr(NEW, m)) for n, m in
+                      (("GREEN", "GREEN"), ("YELLOW", "YELLOW"), ("RED", "RED"), ("DIM", "GRAY"))]
+
+    @classmethod
+    def restyle(cls, s):
+        """BASELINE output with the current colors."""
+        for old, new in cls.COLORS:
+            s = s.replace(old, new)
+        return s
+
+    def restyle_run(self, stdin):
+        out, err, code = run(self.old_script, stdin)
+        out = self.restyle(out.decode())
+        # BASELINE printed the model name uncolored; BASE's is the only one used.
+        out = out.replace(self.OLD.segment_model(BASE), NEW.segment_model(BASE), 1)
+        return out.encode(), err, code
 
     @classmethod
     def tearDownClass(cls):
@@ -117,7 +135,7 @@ class BaselineTests(unittest.TestCase):
         for name, stdin in SAME_AS_BASELINE.items():
             with self.subTest(name):
                 new = run(SCRIPT, stdin)
-                self.assertEqual(new, run(self.old_script, stdin))
+                self.assertEqual(new, self.restyle_run(stdin))
                 self.assertEqual(new[1:], (b"", 0))
 
     def test_fuzz_fallback_path(self):
@@ -142,7 +160,7 @@ class BaselineTests(unittest.TestCase):
         diffs = []
         for i, (t, s) in enumerate(pairs):
             data = {"context_window": ctx(t, s, **variants[i % 4])}
-            old, new = self.OLD.segment_context(data), NEW.segment_context(data)
+            old, new = self.restyle(self.OLD.segment_context(data)), NEW.segment_context(data)
             if old != new:
                 diffs.append((t, s, variants[i % 4], old, new))
         self.assertEqual(diffs[:10], [], f"{len(diffs)} of {len(pairs)} pairs differ")
@@ -191,6 +209,23 @@ class ContextFormatTests(unittest.TestCase):
             with self.subTest(pct=pct):
                 self.check(ctx(40_000, 200_000, used_percentage=pct), f"{G}ctx 40k/200k (20%){X}")
                 self.check(ctx(40_000, used_percentage=pct), f"{G}ctx 40k{X}")
+
+
+class StyleTests(unittest.TestCase):
+    def test_claude_code_colors(self):
+        C, GR = NEW.CLAUDE, NEW.GRAY
+        self.assertEqual(NEW.segment_model({"model": {"display_name": "Opus"}}), f"{C}Opus{X}")
+        self.assertEqual(NEW.segment_model({"model": {"id": "claude-opus-5-5"},
+                                            "effort": {"level": "high"}}),
+                         f"{C}claude-opus-5-5{X} high")
+        self.assertEqual(NEW.segment_lines({"cost": {"total_lines_added": 3}}), "+3 −0")
+        self.assertEqual(NEW.SEP, f" {GR}│{X} ")
+        limits = {"five_hour": {"used_percentage": 50}, "seven_day": {"used_percentage": 80}}
+        self.assertEqual(NEW.segment_rate_limits({"rate_limits": limits}),
+                         f"{Y}5h 50%{X} {GR}·{X} {R}7d 80%{X}")
+        limits = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 20}}
+        self.assertEqual(NEW.segment_rate_limits({"rate_limits": limits}),
+                         f"5h 10% {GR}·{X} 7d 20%")
 
 
 class NeverCrashTests(unittest.TestCase):

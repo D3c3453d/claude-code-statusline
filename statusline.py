@@ -26,13 +26,15 @@ CTX_MIN_EST_PCT = 10
 RL_YELLOW = 50
 RL_RED = 80
 
-GREEN = "\033[32m"
-YELLOW = "\033[33m"
-RED = "\033[31m"
-DIM = "\033[2m"
+# Claude Code's dark-theme colors, as 24-bit escapes.
+CLAUDE = "\033[38;2;215;119;87m"  # brand orange
+GREEN = "\033[38;2;78;186;101m"  # success
+YELLOW = "\033[38;2;255;193;7m"  # warning
+RED = "\033[38;2;255;107;128m"  # error
+GRAY = "\033[38;2;153;153;153m"  # secondary text: separators only
 RESET = "\033[0m"
 
-SEP = f" {DIM}│{RESET} "
+SEP = f" {GRAY}│{RESET} "
 
 
 def fmt_tokens(n):
@@ -68,8 +70,9 @@ def segment_model(data):
     name = model.get("display_name") or model.get("id")
     if not name:
         return None
+    text = f"{CLAUDE}{name}{RESET}"
     effort = (data.get("effort") or {}).get("level")
-    return f"{name} {DIM}{effort}{RESET}" if effort else name
+    return f"{text} {effort}" if effort else text
 
 
 def segment_context(data):
@@ -119,7 +122,7 @@ def segment_rate_limits(data):
             text += f" ↺ {time.strftime(time_format, time.localtime(resets_at))}"
         color = threshold_color(pct, RL_YELLOW, RL_RED)
         parts.append(f"{color}{text}{RESET}" if color else text)
-    return " · ".join(parts)
+    return f" {GRAY}·{RESET} ".join(parts)
 
 
 def segment_lines(data):
@@ -128,7 +131,7 @@ def segment_lines(data):
     removed = cost.get("total_lines_removed") or 0
     if not (added or removed):
         return None
-    return f"{DIM}+{added} −{removed}{RESET}"
+    return f"+{added} −{removed}"
 
 
 SEGMENTS = (segment_dir, segment_model, segment_context, segment_rate_limits, segment_lines)
