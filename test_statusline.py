@@ -109,9 +109,10 @@ class BaselineTests(unittest.TestCase):
         with open(cls.old_script, "wb") as f:
             f.write(src)
         cls.OLD = load("statusline_baseline", cls.old_script)
-        # BASELINE used basic ANSI colors; the current script uses Claude Code's.
-        cls.COLORS = [(getattr(cls.OLD, n), getattr(NEW, m)) for n, m in
-                      (("GREEN", "GREEN"), ("YELLOW", "YELLOW"), ("RED", "RED"), ("DIM", "GRAY"))]
+        # BASELINE used basic ANSI colors and a dim separator; the current script
+        # uses Claude Code's colors and an uncolored separator.
+        cls.COLORS = [(cls.OLD.SEP, NEW.SEP)] + [(getattr(cls.OLD, n), getattr(NEW, n))
+                                                 for n in ("GREEN", "YELLOW", "RED")]
 
     @classmethod
     def restyle(cls, s):
@@ -213,19 +214,19 @@ class ContextFormatTests(unittest.TestCase):
 
 class StyleTests(unittest.TestCase):
     def test_claude_code_colors(self):
-        C, GR = NEW.CLAUDE, NEW.GRAY
+        C = NEW.CLAUDE
         self.assertEqual(NEW.segment_model({"model": {"display_name": "Opus"}}), f"{C}Opus{X}")
         self.assertEqual(NEW.segment_model({"model": {"id": "claude-opus-5-5"},
                                             "effort": {"level": "high"}}),
                          f"{C}claude-opus-5-5{X} high")
         self.assertEqual(NEW.segment_lines({"cost": {"total_lines_added": 3}}), "+3 −0")
-        self.assertEqual(NEW.SEP, f" {GR}│{X} ")
+        self.assertEqual(NEW.SEP, " │ ")
         limits = {"five_hour": {"used_percentage": 50}, "seven_day": {"used_percentage": 80}}
         self.assertEqual(NEW.segment_rate_limits({"rate_limits": limits}),
-                         f"{Y}5h 50%{X} {GR}·{X} {R}7d 80%{X}")
+                         f"{Y}5h 50%{X} · {R}7d 80%{X}")
         limits = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 20}}
         self.assertEqual(NEW.segment_rate_limits({"rate_limits": limits}),
-                         f"5h 10% {GR}·{X} 7d 20%")
+                         "5h 10% · 7d 20%")
 
 
 class NeverCrashTests(unittest.TestCase):

@@ -31,10 +31,9 @@ CLAUDE = "\033[38;2;215;119;87m"  # brand orange
 GREEN = "\033[38;2;78;186;101m"  # success
 YELLOW = "\033[38;2;255;193;7m"  # warning
 RED = "\033[38;2;255;107;128m"  # error
-GRAY = "\033[38;2;153;153;153m"  # secondary text: separators only
 RESET = "\033[0m"
 
-SEP = f" {GRAY}│{RESET} "
+SEP = " │ "
 
 
 def fmt_tokens(n):
@@ -122,7 +121,7 @@ def segment_rate_limits(data):
             text += f" ↺ {time.strftime(time_format, time.localtime(resets_at))}"
         color = threshold_color(pct, RL_YELLOW, RL_RED)
         parts.append(f"{color}{text}{RESET}" if color else text)
-    return f" {GRAY}·{RESET} ".join(parts)
+    return " · ".join(parts)
 
 
 def segment_lines(data):
