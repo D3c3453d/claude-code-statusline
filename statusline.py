@@ -18,6 +18,9 @@ CTX_YELLOW = 200_000
 CTX_RED = 350_000
 CTX_PCT_YELLOW = 50
 CTX_PCT_RED = 80
+# used_percentage is an int, so the window it implies is off by up to 0.5/pct
+# (±5% at 10%, ±50% at 1%). Below this pct, show the pct without the window.
+CTX_MIN_EST_PCT = 10
 
 # Rate-limit color: percent of the 5h / 7d quota used.
 RL_YELLOW = 50
@@ -83,8 +86,10 @@ def segment_context(data):
     # so the window size it implies is an estimate.
     pct = cw.get("used_percentage")
     size = cw.get("context_window_size")
-    if pct:
-        text += f"/~{fmt_tokens(tokens * 100 / pct)} ({pct:.0f}%)"
+    if type(pct) in (int, float) and 1 <= pct < float("inf"):  # not bool, NaN, inf, < 1
+        if pct >= CTX_MIN_EST_PCT:
+            text += f"/~{fmt_tokens(tokens * 100 / pct)}"
+        text += f" ({pct:.0f}%)"
     elif size:
         pct = tokens * 100 / size
         text += f"/{fmt_tokens(size)} ({tokens / size:.0%})"
